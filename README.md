@@ -1,6 +1,6 @@
 # Personal stock tracker
 
-A private dashboard for the stocks you buy. It runs on your own computer: no account, no API key, nothing to install besides Node.js.
+A private tracker for the stocks you buy, drawn as a sea. Each stock is an island whose ridge is its price over the past year, and sea level is the price you paid: gains stand above the water, losses lie under it as coral. It runs on your own computer: no account, no API key, nothing to install besides Node.js.
 
 ![Dashboard with made-up sample buys](docs/dashboard.png)
 
@@ -10,7 +10,8 @@ A private dashboard for the stocks you buy. It runs on your own computer: no acc
 
 - Stores each buy: stock, date, shares, price and fees.
 - Shows your net worth, your all-time gain or loss, and how both changed over time.
-- Draws a chart for every stock. Click one for its full history, your average price and all your buys.
+- Draws a chart for every stock. Click its box or its island for its full history, your average price and all your buys.
+- Changes the sky with the last market day: a warm dawn when you are up, a cold overcast when you are down.
 - Handles stocks in different currencies, using the exchange rate of the day you bought.
 - Adjusts your shares for stock splits.
 
@@ -34,9 +35,12 @@ If you share the project folder yourself, for example as a ZIP, delete `data/` f
 
 ## Good to know
 
+- The background moves unless your computer asks for less motion. The button at the bottom of the page turns it on or off.
+- The 14 biggest stocks get an island. All of them get a box.
 - Prices come from an unofficial Yahoo Finance service. They can be delayed, and the service could change. If it can't be reached, the last saved prices are shown.
 - Sales and dividends aren't tracked.
 - This is a tracker, not financial advice.
+- The typeface is [National Park](https://github.com/benhoepner/National-Park), under the license in `public/fonts/LICENSE.txt`.
 
 ## Tests
 

@@ -1,5 +1,5 @@
-// One chart for the whole app: a solid line, a dashed "what you paid" line,
-// and the gap between them filled green (ahead) or red (behind).
+// One chart for the whole app. "What you paid" is the waterline: value above it
+// is green land, value below it is coral under the water.
 import { el, svg } from './dom.js';
 
 let nextId = 0;
@@ -10,7 +10,7 @@ function ticks(min, max, count) {
   const power = 10 ** Math.floor(Math.log10(rough));
   const step = [1, 2, 2.5, 5, 10].map((m) => m * power).find((s) => s >= rough);
   const out = [];
-  for (let v = Math.ceil(min / step) * step; v <= max; v += step) out.push(v);
+  for (let i = Math.ceil(min / step); i * step <= max; i++) out.push(i * step || 0);
   return out;
 }
 
@@ -35,18 +35,17 @@ export function lineChart(points, options) {
     if (!width || !height) return;
 
     const top = options.small ? 8 : 16;
-    const bottom = height - (options.small ? 8 : 30);
+    const bottom = height - (options.small ? 0 : 30);
     const start = time(points[0].date);
     const span = time(points.at(-1).date) - start || 1;
     const all = points.flatMap((p) => (p.base == null ? [p.value] : [p.value, p.base]));
     let min = Math.min(...all);
     let max = Math.max(...all);
     const pad = (max - min || Math.abs(max) || 1) * 0.08;
-    min -= pad;
+    min -= pad * (options.small ? 4 : 2); // so there is always some sea under the line
     max += pad;
-    const inset = options.small ? 6 : 8;
-    const right = options.small ? width - inset : width - 72; // room for the axis labels
-    const x = (p) => inset + ((time(p.date) - start) / span) * (right - inset);
+    const right = options.small ? width - 14 : width - 78; // room for today's end and the axis labels
+    const x = (p) => ((time(p.date) - start) / span) * right;
     const y = (v) => bottom - ((v - min) / (max - min)) * (bottom - top);
 
     const line = points.map((p) => `${x(p).toFixed(1)},${y(p.value).toFixed(1)}`).join('L');
@@ -57,11 +56,20 @@ export function lineChart(points, options) {
       for (const p of paid.slice(1)) base += `H${x(p).toFixed(1)}V${y(p.base).toFixed(1)}`;
     }
 
-    const nodes = [];
+    const last = points.at(-1);
+    const nodes = [svg('path', { class: 'c-ground', d: `M${line}V${y(last.base ?? last.value)}H${width}V${height}H0Z` })];
     if (!options.small) {
       for (const v of ticks(min, max, 4)) {
         nodes.push(svg('line', { class: 'c-grid', x1: 0, x2: width, y1: y(v), y2: y(v) }));
       }
+    }
+    if (base) {
+      // The sea was there before you bought, so it fills the whole width.
+      const level = y(paid[0].base);
+      nodes.push(
+        svg('path', { class: 'c-water', d: `M0,${level}L${base.slice(1)}H${width}V${height}H0Z` }),
+        svg('path', { class: 'c-before', d: `M0,${level}H${x(paid[0])}` }),
+      );
     }
     if (paid.length > 1) {
       const held = paid.map((p) => `${x(p).toFixed(1)},${y(p.value).toFixed(1)}`).join('L');
@@ -74,7 +82,7 @@ export function lineChart(points, options) {
         svg('path', { class: 'c-down', 'clip-path': `url(#${id}d)`, d: `M${held}L${x1},0L${x0},0Z` }),
       );
     }
-    if (base) nodes.push(svg('path', { class: 'c-base', d: base }));
+    if (base) nodes.push(svg('path', { class: 'c-base', d: `${base}H${width}` }));
     nodes.push(svg('path', { class: 'c-value', d: `M${line}` }));
 
     for (const date of options.markers ?? []) {
@@ -97,7 +105,7 @@ export function lineChart(points, options) {
         seen.add(text);
         nodes.push(svg('text', {
           class: 'c-text', y: height - 9,
-          x: i === 0 ? 12 : i === count - 1 ? right : inset + at * (right - inset),
+          x: i === 0 ? 12 : i === count - 1 ? right : at * right,
           'text-anchor': i === 0 ? 'start' : i === count - 1 ? 'end' : 'middle',
         }, text));
       }
@@ -126,7 +134,7 @@ export function lineChart(points, options) {
       tip.hidden = false;
       tip.replaceChildren(...options.tip(p));
       const left = px + 14 + tip.offsetWidth > width ? px - 14 - tip.offsetWidth : px + 14;
-      tip.style.left = `${Math.max(4, left)}px`;
+      tip.style.left = `${Math.max(8, left)}px`;
     };
     const hide = () => {
       pointer.setAttribute('visibility', 'hidden');

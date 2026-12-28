@@ -2,6 +2,8 @@ import { el, $ } from './dom.js';
 import { api, getHistory, historyStart, yearsAgo } from './api.js';
 import { averagePriceOn, buildPortfolio, buildPosition, gainSince, isoDay } from './calc.js';
 import { lineChart } from './chart.js';
+import { createSea } from './sea.js';
+import { isStill, setMotion } from './motion.js';
 import { openBuyForm, setupBuyForm } from './buy-form.js';
 import { axisDate, axisMoney, longDate, money, percent, quantity, signedMoney } from './format.js';
 
@@ -9,6 +11,7 @@ const CURRENCIES = ['EUR', 'USD', 'GBP', 'CHF', 'CAD', 'AUD', 'JPY', 'SEK', 'NOK
 const RANGES = { '1M': 1, '6M': 6, '1Y': 12, '5Y': 60, All: null };
 
 const main = $('main');
+const sea = createSea($('sea'));
 let state = null; // { currency, buys, positions, failed, portfolio }
 let ranges = { home: 'All', stock: '1Y' };
 let loadRun = 0;
@@ -56,6 +59,11 @@ async function load() {
       notes.push(`Couldn't update prices. Showing the ones saved on ${new Date(Math.min(...stale)).toLocaleString()}.`);
     }
     $('notice').textContent = notes.join(' ');
+    sea.setStocks(positions.map((p) => ({
+      symbol: p.symbol,
+      weight: p.value / state.portfolio.value,
+      gains: yearOf(p).map(([, price]) => price / p.averagePrice - 1),
+    })), state.portfolio.dayPct);
     render();
   } catch (err) {
     if (run !== loadRun) return;
@@ -105,6 +113,10 @@ function valueTip(currency, valueName, baseName) {
   ];
 }
 
+const yearOf = (position) => {
+  const year = position.history.points.filter(([date]) => date >= yearsAgo(1));
+  return year.length > 1 ? year : position.history.points.slice(-2);
+};
 const stockPoints = (position, from) =>
   position.history.points
     .filter(([date]) => date >= from)
@@ -131,8 +143,8 @@ function home() {
   const { portfolio, positions, currency } = state;
   if (!state.buys.length) {
     return [el('section', { class: 'empty' },
-      el('h1', {}, 'Add your first buy to see how you’re doing'),
-      el('p', {}, 'Enter the stock, the day you bought it and what you paid. Prices update by themselves, and your buys are saved only on this computer.'),
+      el('h1', {}, 'Open water, no land yet'),
+      el('p', {}, 'Add your first buy and it rises here as an island. The sea is the price you paid, so whatever stands above it is your gain.'),
       el('button', { type: 'button', class: 'primary', onclick: () => openBuyForm() }, 'Add a buy'))];
   }
 
@@ -152,8 +164,11 @@ function home() {
           ['Last market day', change(portfolio.dayChange, portfolio.dayPct)],
           ['Invested', money(portfolio.cost, currency)],
         ])),
+      el('div', { class: 'view' }, positions.map((p) =>
+        el('a', { class: 'buoy', 'data-symbol': p.symbol, href: `#/${encodeURIComponent(p.symbol)}` },
+          el('b', {}, p.symbol), ' ', el('span', { class: tone(p.gain) }, percent(p.gainPct))))),
       portfolio.series.length > 1 && el('div', { class: 'chart-head' },
-        legend(['', 'Net worth'], ['base', 'Money invested'], ['up', 'Gain'], ['down', 'Loss']),
+        legend(['', 'Net worth'], ['base', 'Waterline: what you invested'], ['up', 'Gain'], ['down', 'Loss']),
         rangePicker('home')),
       points.length > 1
         ? lineChart(points, {
@@ -164,6 +179,7 @@ function home() {
         : el('p', { class: 'chart-note' }, 'Your chart starts tomorrow, once there are two days to compare.')),
     el('section', { class: 'section' },
       el('h2', {}, 'Your stocks'),
+      el('p', {}, 'The past year of each one. The waterline is your average price: land above it is gain, coral below it is loss.'),
       el('div', { class: 'cards' }, positions.map(card),
         state.failed.map((p) => el('a', { class: 'card', href: `#/${encodeURIComponent(p.symbol)}` },
           el('div', { class: 'card-top' }, el('div', {}, el('strong', {}, p.symbol), el('span', {}, 'Price unavailable'))))))),
@@ -238,8 +254,9 @@ function stockPage(symbol) {
           [`Price on ${longDate(p.priceDate)}`, money(p.price, p.currency)],
           ['Share of portfolio', percent(p.value / state.portfolio.value, false)],
         ])),
+      el('div', { class: 'view' }),
       el('div', { class: 'chart-head' },
-        legend(['', `Share price in ${p.currency}`], ['base', 'Your average price'], ['buy', 'You bought']),
+        legend(['', `Share price in ${p.currency}`], ['base', 'Waterline: your average price'], ['buy', 'You bought']),
         el('span', { class: 'hint' }, `Share price ${percent(priceChange)} in this range`),
         rangePicker('stock')),
       points.length > 1
@@ -267,10 +284,19 @@ function render() {
   const symbol = currentSymbol();
   const known = state.buys.some((b) => b.symbol === symbol);
   main.replaceChildren(...(known ? stockPage(symbol) : home()));
+  sea.setView({
+    place: main.querySelector('.view'),
+    hero: main.querySelector('.hero, .empty'),
+    labels: [...main.querySelectorAll('.buoy')],
+    focus: known ? symbol : null,
+  });
   document.title = known ? `${symbol} · Stock tracker` : 'Stock tracker';
 }
 
 /* Start */
+const nameMotion = () => { $('motion').textContent = isStill() ? 'Turn motion on' : 'Turn motion off'; };
+$('motion').addEventListener('click', () => { setMotion(isStill()); nameMotion(); });
+nameMotion();
 window.addEventListener('hashchange', () => {
   render();
   window.scrollTo(0, 0);
