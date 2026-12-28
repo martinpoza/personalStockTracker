@@ -1,0 +1,45 @@
+# Personal stock tracker
+
+A private dashboard for the stocks you buy. It runs on your own computer: no account, no API key, nothing to install besides Node.js.
+
+![Dashboard with made-up sample buys](docs/dashboard.png)
+
+*The screenshot uses made-up buys.*
+
+## What it does
+
+- Stores each buy: stock, date, shares, price and fees.
+- Shows your net worth, your all-time gain or loss, and how both changed over time.
+- Draws a chart for every stock. Click one for its full history, your average price and all your buys.
+- Handles stocks in different currencies, using the exchange rate of the day you bought.
+- Adjusts your shares for stock splits.
+
+## Start it
+
+1. Install [Node.js](https://nodejs.org) 22 or newer.
+2. Download this repository (**Code → Download ZIP**) or clone it.
+3. On Windows, double-click `start.bat`. On any system, you can run `npm start` in the folder.
+
+It opens at <http://localhost:4680>. To use another port, set the `PORT` environment variable.
+
+## Your data stays yours
+
+- Your buys are saved in `data/portfolio.json`, inside this folder. Git ignores `data/`, so your buys aren't included when you commit or push.
+- The page can only be opened from your own computer, not from your network or by other websites.
+- To get prices, the app asks Yahoo Finance for the symbols you own and what you type in the search box. It never sends how many shares you have or what you paid.
+
+**Backup:** copy `data/portfolio.json` somewhere safe. The save before the latest one is kept in `data/portfolio.backup.json`. To keep your data in another folder, set the `STOCK_DATA_DIR` environment variable.
+
+If you share the project folder yourself, for example as a ZIP, delete `data/` from the copy first.
+
+## Good to know
+
+- Prices come from an unofficial Yahoo Finance service. They can be delayed, and the service could change. If it can't be reached, the last saved prices are shown.
+- Sales and dividends aren't tracked.
+- This is a tracker, not financial advice.
+
+## Tests
+
+```
+npm test
+```

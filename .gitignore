@@ -1,0 +1,8 @@
+# Your portfolio lives here. It must never be committed.
+/data/
+
+node_modules/
+*.log
+.env
+.DS_Store
+Thumbs.db

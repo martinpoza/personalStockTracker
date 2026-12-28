@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Stock tracker</title>
+  <link rel="icon" href="favicon.svg">
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <header class="bar">
+    <a class="brand" href="#/"><img src="favicon.svg" alt="" width="26" height="26">Stock tracker</a>
+    <div class="bar-actions">
+      <label class="currency"><span class="sr">Display currency</span><select id="currency"></select></label>
+      <button class="primary" id="add" type="button">Add a buy</button>
+    </div>
+  </header>
+  <div id="notice" role="status"></div>
+  <main id="main"><p class="loading">Loading your portfolio…</p></main>
+
+  <dialog id="buy-dialog" aria-labelledby="buy-title">
+    <form id="buy-form" novalidate>
+      <h2 id="buy-title">Add a buy</h2>
+      <div class="field search">
+        <label for="f-symbol">Stock</label>
+        <input id="f-symbol" type="text" autocomplete="off" spellcheck="false" placeholder="Company name or ticker"
+          role="combobox" aria-expanded="false" aria-controls="f-results" aria-autocomplete="list">
+        <ul id="f-results" role="listbox" aria-label="Matching stocks" hidden></ul>
+        <p class="hint" id="f-chosen"></p>
+      </div>
+      <div class="pair">
+        <div class="field"><label for="f-date">Date bought</label><input id="f-date" type="date"></div>
+        <div class="field"><label for="f-shares">Shares</label><input id="f-shares" type="number" min="0" step="any" inputmode="decimal"></div>
+      </div>
+      <div class="pair">
+        <div class="field"><label for="f-price">Price per share <span class="unit"></span></label><input id="f-price" type="number" min="0" step="any" inputmode="decimal"></div>
+        <div class="field"><label for="f-fees">Fees <span class="unit"></span></label><input id="f-fees" type="number" min="0" step="any" inputmode="decimal" placeholder="0"></div>
+      </div>
+      <p class="hint" id="f-price-hint"></p>
+      <p class="total"><span>Total paid</span><strong id="f-total">–</strong></p>
+      <p class="error" id="f-error" role="alert"></p>
+      <div class="dialog-actions">
+        <button type="button" class="quiet" id="f-cancel">Cancel</button>
+        <button type="submit" class="primary" id="f-save">Save buy</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="delete-dialog" aria-labelledby="delete-title">
+    <form method="dialog">
+      <h2 id="delete-title">Delete this buy?</h2>
+      <p id="delete-text"></p>
+      <div class="dialog-actions">
+        <button class="quiet" value="no">Keep it</button>
+        <button class="danger" value="yes">Delete buy</button>
+      </div>
+    </form>
+  </dialog>
+</body>
+</html>
