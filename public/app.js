@@ -62,6 +62,7 @@ async function load() {
     sea.setStocks(positions.map((p) => ({
       symbol: p.symbol,
       weight: p.value / state.portfolio.value,
+      day: p.dayChange,
       gains: yearOf(p).map(([, price]) => price / p.averagePrice - 1),
     })), state.portfolio.dayPct);
     render();
@@ -142,10 +143,10 @@ function card(p) {
 function home() {
   const { portfolio, positions, currency } = state;
   if (!state.buys.length) {
-    return [el('section', { class: 'empty' },
+    return [el('section', { class: 'empty' }, el('div', { class: 'empty-text' },
       el('h1', {}, 'Open water, no land yet'),
       el('p', {}, 'Add your first buy and it rises here as an island. The sea is the price you paid, so whatever stands above it is your gain.'),
-      el('button', { type: 'button', class: 'primary', onclick: () => openBuyForm() }, 'Add a buy'))];
+      el('button', { type: 'button', class: 'primary', onclick: () => openBuyForm() }, 'Add a buy')))];
   }
 
   const range = ranges.home;
@@ -173,13 +174,13 @@ function home() {
       points.length > 1
         ? lineChart(points, {
           label: `Net worth compared with money invested, ${longDate(points[0].date)} to ${longDate(points.at(-1).date)}`,
-          axis: (v) => axisMoney(v, currency), dateLabel: axisDate,
+          axis: (v, step) => axisMoney(v, currency, step), dateLabel: axisDate,
           tip: valueTip(currency, 'Net worth', 'Invested'),
         })
         : el('p', { class: 'chart-note' }, 'Your chart starts tomorrow, once there are two days to compare.')),
     el('section', { class: 'section' },
       el('h2', {}, 'Your stocks'),
-      el('p', {}, 'The past year of each one. The waterline is your average price: land above it is gain, coral below it is loss.'),
+      el('p', {}, 'The past year of each one. The waterline is your average price: land above it is gain, coral below it is loss. Each has its own school of fish, which swims to the right if the stock rose on the last market day.'),
       el('div', { class: 'cards' }, positions.map(card),
         state.failed.map((p) => el('a', { class: 'card', href: `#/${encodeURIComponent(p.symbol)}` },
           el('div', { class: 'card-top' }, el('div', {}, el('strong', {}, p.symbol), el('span', {}, 'Price unavailable'))))))),
@@ -263,7 +264,7 @@ function stockPage(symbol) {
         ? lineChart(points, {
           label: `${p.symbol} share price, ${longDate(points[0].date)} to ${longDate(points.at(-1).date)}`,
           markers: p.lots.map((l) => l.date),
-          axis: (v) => axisMoney(v, p.currency), dateLabel: axisDate,
+          axis: (v, step) => axisMoney(v, p.currency, step), dateLabel: axisDate,
           tip: valueTip(p.currency, 'Price', 'Your average'),
         })
         : el('p', { class: 'chart-note' }, 'Not enough prices for a chart yet.')),
@@ -287,6 +288,7 @@ function render() {
   sea.setView({
     place: main.querySelector('.view'),
     hero: main.querySelector('.hero, .empty'),
+    words: main.querySelector('.hero-text, .empty-text'),
     labels: [...main.querySelectorAll('.buoy')],
     focus: known ? symbol : null,
   });

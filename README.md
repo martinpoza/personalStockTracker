@@ -11,7 +11,8 @@ A private tracker for the stocks you buy, drawn as a sea. Each stock is an islan
 - Stores each buy: stock, date, shares, price and fees.
 - Shows your net worth, your all-time gain or loss, and how both changed over time.
 - Draws a chart for every stock. Click its box or its island for its full history, your average price and all your buys.
-- Changes the sky with the last market day: a warm dawn when you are up, a cold overcast when you are down.
+- Changes the sky with the last market day: a clear dawn full of stars when you are up, a cold sky that clouds over when you are down.
+- Gives each stock a school of fish under the water: a bigger one for a bigger share, swimming right if the stock rose on the last market day and left if it fell.
 - Handles stocks in different currencies, using the exchange rate of the day you bought.
 - Adjusts your shares for stock splits.
 

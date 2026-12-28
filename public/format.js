@@ -14,8 +14,11 @@ export function money(value, currency, options) {
     style: 'currency', currency, maximumFractionDigits: small ? 4 : 2, ...options,
   }).format(value);
 }
-export const axisMoney = (value, currency) =>
-  money(value, currency, { minimumFractionDigits: 0, maximumFractionDigits: Math.abs(value) < 10 ? 2 : 0 });
+/** `step` is the distance between two labels: when it isn't whole, the labels need decimals. */
+export const axisMoney = (value, currency, step) => {
+  const digits = Number.isInteger(step) ? 0 : 2;
+  return money(value, currency, { minimumFractionDigits: digits, maximumFractionDigits: digits });
+};
 export const signedMoney = (value, currency) =>
   money(value, currency, { signDisplay: 'exceptZero', maximumFractionDigits: 2 });
 export const percent = (value, sign = true) =>

@@ -18,20 +18,34 @@ const LAND_PLACES = [
 // Losses lie near the shore, where the reef shows through the water.
 const REEF_PLACES = [[-0.6, 10.5], [0.12, 11], [0.74, 11.5], [-0.2, 14], [-0.92, 14.5], [0.44, 13]];
 
+const POLE = '-.25, .95';
+const SKY_REACH = 2.4; // how far from the pole there are stars
+const STARS = 17000;
+
 const COMMON = `#version 300 es
 precision highp float;
 uniform float time, mood, aspect, shift, line, scroll;
 uniform vec2 size;
 uniform vec3 eye;
+uniform float turn; uniform vec4 streak; uniform sampler2D milky, grain4;
 const vec3 SUN = normalize(vec3(.36, .075, -1.));
 
-float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+// For whole numbers only. Integer arithmetic, so that neighbours agree exactly and no seams appear.
+float hash(vec2 p) {
+  uvec2 q = uvec2(ivec2(p)) * uvec2(1597334673u, 3812015801u);
+  uint n = (q.x ^ q.y) * 1597334673u; n ^= n >> 15;
+  return float((n * 2246822519u) >> 8) / 16777216.;
+}
 float noise(vec2 p) {
-  vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
-  return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
+  vec2 f = fract(p); f = f * f * (3. - 2. * f);
+  vec4 corner = texelFetch(grain4, ivec2(floor(p)) & 255, 0); // all four corners in one look
+  return mix(mix(corner.x, corner.y, f.x), mix(corner.z, corner.w, f.x), f.y);
 }
 float fbm(vec2 p) { float v = 0., a = .5; for (int i = 0; i < 4; i++) { v += a * noise(p); p = mat2(1.6, 1.2, -1.2, 1.6) * p + 7.1; a *= .5; } return v; }
 
+// The whole sky turns slowly around a pole above the page.
+const vec2 POLE = vec2(${POLE});
+vec2 turned(vec2 p) { p -= POLE; float c = cos(turn), s = sin(turn); return vec2(c * p.x + s * p.y, c * p.y - s * p.x); }
 vec3 rayAt(vec2 pixel) {
   vec2 n = pixel / size * 2. - 1.;
   return vec3(n.x * aspect * ${TAN}, (n.y - shift) * ${TAN}, -1.);
@@ -39,12 +53,14 @@ vec3 rayAt(vec2 pixel) {
 vec3 air(vec3 d) { // The sky without clouds or stars, which is also the haze over the water.
   float y = max(d.y, 0.);
   float side = max(dot(normalize(d.xz), normalize(SUN.xz)), 0.);
-  vec3 zenith = mix(vec3(.040, .052, .074), vec3(.020, .058, .100), mood);
-  vec3 middle = mix(vec3(.105, .135, .170), vec3(.075, .175, .245), mood);
-  vec3 edge = mix(vec3(.30, .345, .39), vec3(.96, .56, .34), mood);
+  vec3 zenith = mix(vec3(.030, .040, .066), vec3(.012, .022, .068), mood);
+  vec3 middle = mix(vec3(.095, .120, .165), vec3(.100, .125, .275), mood);
+  vec3 edge = mix(vec3(.30, .345, .39), vec3(1., .57, .36), mood);
   edge = mix(middle * 1.45, edge, pow(side, 5.));
-  vec3 c = mix(edge, middle, smoothstep(0., .17, y));
-  c = mix(c, zenith, smoothstep(.10, .52, y));
+  vec3 rose = mix(middle * 1.25, vec3(.56, .27, .40), mood * (.35 + .65 * pow(side, 3.)));
+  vec3 c = mix(edge, rose, smoothstep(0., .11, y));
+  c = mix(c, middle, smoothstep(.07, .24, y));
+  c = mix(c, zenith, smoothstep(.16, .50, y));
   float s = max(dot(d, SUN), 0.);
   return c + mix(vec3(.10, .11, .12), vec3(1., .62, .32), mood) * (pow(s, 90.) * .55 + pow(s, 14.) * .16);
 }
@@ -53,15 +69,28 @@ vec3 sky(vec3 d) {
   vec3 c = air(d);
   float y = max(d.y, 0.);
   float side = max(dot(normalize(d.xz), normalize(SUN.xz)), 0.);
-  vec2 p = d.xz / (y + .10);
-  float cloud = y > .5 ? 0. : smoothstep(.46, .82, fbm(mat2(.8, .6, -.6, .8) * (p * vec2(.5, 1.3) + vec2(time * .012, 0.))));
-  vec3 lit = mix(vec3(.24, .275, .315), mix(vec3(.17, .26, .33), vec3(1., .60, .44), pow(side, 6.)), mood);
-  c = mix(c, lit, cloud * mix(.62, .5, mood) * smoothstep(.01, .10, y) * (1. - smoothstep(.22, .5, y)));
+  vec2 at = d.xy / max(-d.z, .05);
+  // The Milky Way turns with the stars, and drowns in the light near the horizon.
+  float night = smoothstep(.10, .42, y) * mix(.25, 1., smoothstep(.2, .6, mood));
+  if (night > 0.) c += texture(milky, turned(at) / ${2 * SKY_REACH} + .5).rgb * night;
+  // Low clouds: thin wisps on a good day, a thick cover on a bad one.
+  if (y < .42) {
+    vec2 p = vec2(at.x * 1.6, y * 9.) + vec2(time * .008, 0.);
+    float cover = mix(.20, .56, smoothstep(.15, .65, mood));
+    float cloud = smoothstep(cover, cover + .34, fbm(p + noise(p * .7) * .8));
+    cloud *= smoothstep(.015, .07, y) * (1. - smoothstep(mix(.30, .14, mood), .42, y));
+    vec3 lit = mix(vec3(.20, .235, .28), mix(vec3(.22, .19, .34), vec3(1., .55, .46), pow(side, 5.)), mood);
+    c = mix(c, lit, cloud * mix(.88, .55, mood));
+  }
+  if (streak.w > 0.) { // A shooting star
+    vec2 tail = streak.xy - normalize(vec2(.86, -.42)) * .17;
+    vec2 pa = at - tail, ba = streak.xy - tail;
+    float along = clamp(dot(pa, ba) / dot(ba, ba), 0., 1.);
+    c += vec3(.85, .92, 1.) * smoothstep(.0022, 0., length(pa - ba * along)) * along * along * streak.w;
+  }
   float s = max(dot(d, SUN), 0.);
   c += vec3(1., .86, .66) * smoothstep(.99955, .9998, s) * smoothstep(.45, .8, mood);
-  vec2 grid = d.xy / -d.z * 120.;
-  float star = y < .2 ? 0. : step(.991, hash(floor(grid))) * smoothstep(.2, .0, length(fract(grid) - .5));
-  return c + star * smoothstep(.2, .5, y) * (1. - cloud) * .5;
+  return c;
 }
 // The surface where it cuts the screen, in pixels from the bottom.
 float edgeAt(float x) {
@@ -80,6 +109,58 @@ void main() { vec3 d = rayAt(gl_FragCoord.xy); d.y *= flip;
   vec3 deep = mix(vec3(.040, .075, .098), vec3(.018, .100, .135), mood);
   float below = -normalize(d).y;
   color = vec4(below > 0. ? mix(air(normalize(vec3(d.x, .012, d.z))), deep * .6, smoothstep(.025, .09, below)) : sky(d), 1.); }`;
+
+// Painted once, when the page opens.
+const MILKY = `${COMMON}
+out vec4 color;
+void main() {
+  vec2 p = (gl_FragCoord.xy / size - .5) * ${2 * SKY_REACH};
+  float bend = (fbm(p * 1.1 + 3.) - .5) * .5;
+  float off = dot(p, vec2(.75, -.66)) - .80 + bend; // distance to the middle of the band
+  float band = exp(-off * off * 9.);
+  float core = exp(-off * off * 60.);
+  float mist = fbm(p * 3.2 + 11.) * .65 + fbm(p * 9. + 5.) * .35;
+  float dust = smoothstep(.42, .72, fbm(p * vec2(4.2, 5.) + 23.)) * exp(-off * off * 38.);
+  vec3 c = mix(vec3(.10, .13, .34), vec3(.42, .26, .46), fbm(p * 1.7 + 40.)) * band * mist * .95;
+  c += vec3(.72, .62, .66) * core * mist * mist * .85;
+  c *= 1. - dust * .8;
+  c += vec3(.55, .60, .80) * step(.82, hash(floor(gl_FragCoord.xy))) * band * mist * .16;
+  color = vec4(c * smoothstep(${SKY_REACH.toFixed(1)}, 2., length(p)), 1.);
+}`;
+
+const STAR_VERTEX = `#version 300 es
+precision highp float;
+layout(location = 0) in vec4 star; // place around the pole, brightness, twinkle
+layout(location = 1) in vec3 tint;
+uniform float aspect, shift, flip, turn, time, mood, dot1; uniform vec2 quiet, size;
+out vec3 light; out float big;
+void main() {
+  float c = cos(turn), s = sin(turn);
+  vec2 p = vec2(c * star.x - s * star.y, s * star.x + c * star.y) + vec2(${POLE});
+  vec2 at = vec2(p.x / (${TAN} * aspect), p.y * flip / ${TAN} + shift);
+  gl_Position = vec4(at, .9998, 1.);
+  float height = p.y / length(vec3(p, 1.));
+  float shown = smoothstep(.05, .30, height) * mix(.16, 1., smoothstep(.2, .6, mood));
+  shown *= 1. - .8 * exp(-3.2 * dot(p - vec2(.36, .075), p - vec2(.36, .075)) * 4.); // lost in the dawn
+  float beat = 1. - .38 * star.z * (.5 + .5 * sin(time * (.7 + 2.3 * star.w) + star.w * 90.));
+  // Dimmer behind the words, so a star is never read as a dot of the text.
+  vec2 px = vec2(at.x * .5 + .5, .5 - at.y * .5) * size;
+  float calm = (1. - smoothstep(quiet.x - 20., quiet.x + 60., px.x)) * (1. - smoothstep(quiet.y - 10., quiet.y + 40., px.y));
+  shown *= 1. - .78 * calm * step(0., flip);
+  light = tint * star.z * beat * shown;
+  big = star.z;
+  gl_PointSize = dot1 * mix(2.4, 19., star.z * star.z);
+  if (p.y < .02) gl_Position = vec4(2., 2., 2., 1.);
+}`;
+
+const STAR = `#version 300 es
+precision highp float;
+in vec3 light; in float big; out vec4 color;
+void main() {
+  float d = length(gl_PointCoord - .5) * 2.;
+  float heart = exp(-d * d * mix(3., 60., big * big)), halo = exp(-d * d * 7.) * .20 * big;
+  color = vec4(light * (heart * 2.6 + halo * 1.4) * smoothstep(1., .7, d), 1.);
+}`;
 
 const LAND_VERTEX = `#version 300 es
 precision highp float;
@@ -126,10 +207,15 @@ void main() {
   vec3 c = mix(coral, land, smoothstep(-.03, .03, world.y));
 
   if (under > .5) {
-    vec3 deep = mix(vec3(.030, .165, .205), vec3(.010, .050, .078), clamp(scroll, 0., 1.));
-    float glow = smoothstep(-3., 0., world.y);
-    vec3 stone = mix(vec3(.10, .30, .32), vec3(.24, .50, .48), grain) * (.35 + front * .9);
-    c = mix(mix(deep * .6, stone, glow * (1. - .75 * clamp(scroll, 0., 1.))), deep, 1. - exp(-far * .085));
+    vec3 deep = mix(vec3(.022, .195, .285), vec3(.012, .078, .165), clamp(scroll, 0., 1.));
+    float glow = smoothstep(-2.6, 0., world.y);
+    vec3 stone = mix(vec3(.08, .30, .34), vec3(.26, .56, .50), grain) * (.4 + front * .9);
+    float ripple = abs(noise(world.xy * 2.6 + time * .2) - noise(world.xy * 2.9 + 9. - time * .17));
+    stone += vec3(.30, .62, .55) * pow(1. - min(ripple * 2.1, 1.), 6.) * .5;
+    c = mix(mix(deep * .6, stone, glow * (1. - .75 * clamp(scroll, 0., 1.))), deep, 1. - exp(-far * .07));
+    // The foot of an island melts into the blue instead of ending.
+    color = vec4(c, smoothstep(-2.5, -.5, world.y) * .85);
+    return;
   } else {
     vec3 haze = air(normalize(vec3(to.x, .012 * far, to.z)));
     c = mix(haze, c, exp(-max(far - 7., 0.) * .024));
@@ -172,29 +258,141 @@ void main() {
 }`;
 
 const DEEP = `${COMMON}
-out vec4 color;
+uniform float bed, room; out vec4 color;
+float web(vec2 p) { // The net of light that waves throw on what lies below.
+  float a = abs(noise(p + time * .22) - noise(p * 1.13 + 9. - time * .18));
+  return pow(1. - min(a * 2.1, 1.), 7.);
+}
 void main() {
   vec2 px = gl_FragCoord.xy; float edge = edgeAt(px.x);
   if (px.y > edge) discard;
   vec2 p = px / size.y;
   float below = (edge - px.y) / size.y;
-  vec3 top = mix(vec3(.055, .185, .225), vec3(.045, .255, .290), mood);
-  vec3 c = mix(top, vec3(.028, .130, .165), smoothstep(0., .45, below));
-  c = mix(c, vec3(.010, .050, .078), clamp(scroll * .9 + below * .25, 0., 1.));
-  // Light falling from the surface.
-  float slant = p.x + below * .32;
-  float rays = fbm(vec2(slant * 5.5 + time * .035, time * .06)) * fbm(vec2(slant * 13. - time * .05, 3.));
-  c += vec3(.20, .50, .48) * smoothstep(.16, .48, rays) * exp(-below * 1.7) * .42 * (1. - .7 * clamp(scroll, 0., 1.));
+  float deepness = clamp(scroll * .9 + below * .25, 0., 1.);
+  vec3 bright = mix(vec3(.075, .285, .345), vec3(.045, .385, .430), mood);
+  vec3 c = mix(bright, vec3(.022, .195, .285), smoothstep(0., .5, below));
+  c = mix(c, vec3(.012, .078, .165), smoothstep(.05, 1., deepness));
+  c *= 1. + .25 * (noise(p * vec2(1.6, 2.2) + vec2(time * .03, scroll * 3.)) - .5);
+
+  // Light falling from the surface, in wide soft shafts that fan out from the sun.
+  float fan = (p.x - aspect * .72) / (below + .75);
+  float shafts = noise(vec2(fan * 5. + time * .05, time * .07)) * .6 + noise(vec2(fan * 12. - time * .04, 4.)) * .4;
+  c += mix(vec3(.16, .34, .36), vec3(.24, .56, .50), mood) * smoothstep(.48, .92, shafts) * exp(-below * 1.5) * (1. - .8 * deepness);
+  if (below < .35) c += vec3(.35, .72, .66) * web(vec2(p.x * 7. / (below * 2. + .5), below * 26.)) * exp(-below * 13.) * smoothstep(0., .05, below) * .3;
+
+  // The seabed, at the end of the page: dunes and rocks, each row nearer and clearer.
+  for (int i = 0; i < 3; i++) {
+    float k = float(i), lag = .62 + k * .19;
+    float v = (px.y - bed * lag) / size.y;
+    if (v > (.36 - k * .085) * room) continue; // above the highest dune
+    float x = p.x * (1.5 + k * .5) + k * 17.3;
+    float top = (.235 - k * .085 + (noise(vec2(x, 2.)) - .5) * .17 + (noise(vec2(x * 5.5, 6.)) - .5) * (.05 - k * .017)) * room;
+    if (v > top) continue;
+    float inside = smoothstep(0., .0025, top - v);
+    float down = clamp((top - v) * 5., 0., 1.);
+    vec3 sand = mix(vec3(.040, .200, .285), vec3(.170, .330, .345), k * .5);
+    sand = mix(sand, sand * .42, down);
+    vec2 lie = vec2(p.x * (5. + k * 3.), (top - v) * (34. - k * 6.));
+    sand += vec3(.20, .42, .40) * web(lie) * (.16 + .17 * k) * (1. - down * .7);
+    sand += vec3(.12, .30, .30) * smoothstep(.012, 0., top - v) * .6;
+    sand *= .9 + .2 * noise(p * vec2(60., 150.));
+    c = mix(c, sand, inside);
+  }
+
   // Specks that drift past, nearer ones faster.
   for (int i = 0; i < 3; i++) {
     float k = float(i);
     vec2 q = (p + vec2(sin(time * .1 + k) * .02, scroll * (.25 + k * .22) - time * .006 * (k + 1.))) * (17. - k * 4.) + k * 31.7;
-    vec2 cell = floor(q); float r = hash(cell);
-    vec2 spot = fract(q) - .5 - .32 * vec2(sin(r * 40.), cos(r * 71.));
-    c += vec3(.45, .75, .72) * step(.72, r) * smoothstep(.05 + k * .012, 0., length(spot)) * (.12 + .06 * k);
+    vec2 cell = floor(q); float n = hash(cell);
+    vec2 spot = fract(q) - .5 - .32 * vec2(sin(n * 40.), cos(n * 71.));
+    c += vec3(.45, .80, .76) * step(.72, n) * smoothstep(.05 + k * .012, 0., length(spot)) * (.16 + .07 * k);
   }
-  c += vec3(.62, .86, .82) * exp(-(edge - px.y) / size.y * 420.) * .85;
+  // Bubbles on their way up: a bright rim and a glint.
+  for (int i = 0; i < 2; i++) {
+    float k = float(i);
+    vec2 q = (p + vec2(0., scroll * (.5 + k * .4) - time * (.030 + .022 * k))) * (6.5 - k * 2.) + k * 13.1;
+    vec2 cell = floor(q); float n = hash(cell + 91.);
+    if (n < .80) continue;
+    vec2 spot = fract(q) - .5 - vec2(.22 * sin(n * 60.) + .06 * sin(time * 1.6 + n * 50.), .2 * cos(n * 90.));
+    float size1 = .025 + .05 * fract(n * 37.), d = length(spot) / size1;
+    float rim = smoothstep(1.05, .92, d) * (.12 + .88 * smoothstep(.55, 1., d));
+    c += vec3(.55, .88, .86) * (rim * .42 + smoothstep(.28, .0, length(spot / size1 - vec2(-.35, .4))) * .8);
+  }
+  c += vec3(.62, .90, .86) * exp(-(edge - px.y) / size.y * 420.) * .85;
   color = vec4(c, clamp((edge - px.y) / 1.5, 0., 1.));
+}`;
+
+// Plants of the seabed: a ribbon each, bent by the current.
+const PLANT_VERTEX = `#version 300 es
+precision highp float;
+layout(location = 0) in vec4 root; // sideways, height, width, phase
+layout(location = 1) in vec4 kind; // color, and how much it bends (0 is stiff coral)
+uniform float aspect, time, bed; uniform vec2 size;
+out vec3 tint; out vec2 leaf; out float bends;
+void main() {
+  float t = float(gl_VertexID / 2) / 15., side = float(gl_VertexID % 2) * 2. - 1.;
+  float sway = kind.w * t * t * (sin(time * .7 + root.w + t * 2.6) * .035 + sin(time * .31 + root.w * 2.) * .03);
+  float lean = (1. - kind.w) * sin(root.w * 9.) * .35 * root.y * t * t;
+  float wide = root.z * mix(1. + .35 * t, sqrt(1.02 - t) * (.75 + .25 * sin(t * 28. + root.w)), step(.5, kind.w));
+  vec2 p = vec2(root.x * aspect + sway + lean + side * wide, root.y * t + bed / size.y - .01);
+  gl_Position = vec4(p.x / aspect * 2. - 1., p.y * 2. - 1., 0., 1.);
+  tint = kind.rgb; leaf = vec2(side, t); bends = kind.w;
+}`;
+const PLANT = `#version 300 es
+precision highp float;
+in vec3 tint; in vec2 leaf; in float bends; out vec4 color;
+void main() {
+  float round1 = bends > .5 ? 1. : smoothstep(1., .97, length(vec2(leaf.x, max(0., leaf.y - .93) / .07)));
+  vec3 c = tint * (.28 + .95 * leaf.y) * (1.12 - .45 * abs(leaf.x + .25));
+  c += tint * .5 * smoothstep(.16, .0, abs(leaf.x)) * bends * .5;
+  c = mix(c, vec3(.022, .150, .225), .34 * (1. - leaf.y) + .12);
+  color = vec4(c, round1 * smoothstep(1., .82, abs(leaf.x)));
+}`;
+
+// One school for each stock.
+const FISH_VERTEX = `#version 300 es
+precision highp float;
+layout(location = 0) in vec4 school; // start, depth, which way, speed
+layout(location = 1) in vec4 one;    // place in the school, size, phase
+layout(location = 2) in vec4 look;   // color, nearness
+uniform float aspect, time, line, reach; uniform vec2 size;
+out vec2 at; out vec3 tint; out float phase, near;
+void main() {
+  vec2 corner = vec2(gl_VertexID % 2, gl_VertexID / 2) * 2. - 1.;
+  float span = aspect + 1.;
+  float along = mod(school.x * span + school.z * school.w * (time - 40.0) + .5, span) - .5;
+  vec2 drift = vec2(sin(time * .43 + one.w * 6.), sin(time * .61 + one.w * 11.)) * .012;
+  float wave = sin(along * 2.6 + school.x * 40.) * .045;
+  float s = line / size.y;
+  float y = (s - mix(.42, max(reach, .7), school.y)) * look.w;
+  float slope = cos(along * 2.6 + school.x * 40.) * .117 * school.z;
+  vec2 body = corner * vec2(one.z, one.z * .56);
+  body = vec2(body.x - body.y * slope, body.y + body.x * slope);
+  body.x *= school.z;
+  vec2 p = vec2(along + one.x, y + wave + one.y) + drift + body;
+  gl_Position = vec4(p.x / aspect * 2. - 1., p.y * 2. - 1., 0., 1.);
+  at = corner * vec2(1., .56); tint = look.rgb; phase = one.w * 40.; near = look.w;
+}`;
+const FISH = `${COMMON}
+in vec2 at; in vec3 tint; in float phase, near; out vec4 color;
+void main() {
+  if (gl_FragCoord.y > edgeAt(gl_FragCoord.x) - 4.) discard;
+  vec2 q = at;
+  q.y += .10 * sin(time * 7. + phase + q.x * 2.6) * (1. - q.x) * .5; // the tail beats, the head stays
+  float t = clamp((q.x + .62) / 1.56, 0., 1.);
+  float body = .62 * pow(t, .62) * pow(1. - t, .52) - abs(q.y);
+  float fork = min(.03 + .72 * (-.46 - q.x), q.x + .98 - .24 * (1. - min(abs(q.y) / .3, 1.))) - max(abs(q.y) - .02, 0.) * step(q.x, -.46);
+  float tail = q.x < -.46 ? fork : -1.;
+  float fin = q.x > -.28 && q.x < .3 && q.y > 0. ? .62 * pow(t, .62) * pow(1. - t, .52) + .13 * (1. - (q.x + .28) / .58) - q.y : -1.;
+  float shape = max(max(body, tail), fin);
+  float soft = fwidth(at.x) * 1.3;
+  float a = smoothstep(0., soft, shape);
+  if (a < .01) discard;
+  vec3 c = tint * mix(.42, 1.25, smoothstep(.22, -.16, q.y)); // dark back, pale belly
+  c += vec3(.55, .70, .66) * smoothstep(.05, .0, abs(q.y - .03)) * step(0., body) * .45;
+  c = mix(c, vec3(.02, .06, .08), smoothstep(.055, .035, length(q - vec2(.62, .06))));
+  c = mix(vec3(.022, .175, .260), c, .35 + .65 * smoothstep(.55, 1., near));
+  color = vec4(c, a * .96);
 }`;
 
 /* Shape of an island */
@@ -204,6 +402,83 @@ const grit = (x, y) => { const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453;
 function rough(x, y) {
   const i = Math.floor(x), j = Math.floor(y), u = smooth(0, 1, x - i), v = smooth(0, 1, y - j);
   return mix(mix(grit(i, j), grit(i + 1, j), u), mix(grit(i, j + 1), grit(i + 1, j + 1), u), v);
+}
+
+/** A random generator that repeats itself for the same seed (mulberry32). */
+const randomFrom = (seed) => () => {
+  seed = (seed + 0x6d2b79f5) | 0;
+  let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+};
+
+/** Place around the pole, brightness, twinkle and color of every star. Always the same sky. */
+function scatterStars() {
+  const random = randomFrom(20261228);
+  const tints = [[0.72, 0.82, 1], [0.88, 0.93, 1], [1, 1, 1], [1, 0.93, 0.8], [1, 0.8, 0.62]];
+  const data = new Float32Array(STARS * 7);
+  for (let i = 0; i < STARS; i++) {
+    const angle = random() * Math.PI * 2, far = Math.sqrt(random()) * SKY_REACH;
+    let x = Math.cos(angle) * far, y = Math.sin(angle) * far;
+    if (i % 5 < 2) { // Two in five crowd into the Milky Way.
+      const along = (random() * 2 - 1) * SKY_REACH, off = (random() + random() + random() - 1.5) * 0.36 + 0.8;
+      x = 0.75 * off + 0.66 * along;
+      y = -0.66 * off + 0.75 * along;
+    }
+    const bright = 0.26 + 0.74 * random() ** 8; // many faint ones, very few bright
+    data.set([x, y, bright, random(), ...tints[Math.floor(random() * tints.length)]], i * 7);
+  }
+  return data;
+}
+
+/** Kelp and coral in clumps, back ones first. */
+function growPlants() {
+  const random = randomFrom(41);
+  const greens = [[0.16, 0.52, 0.36], [0.30, 0.60, 0.30], [0.10, 0.44, 0.42]];
+  const corals = [[0.62, 0.40, 0.78], [0.92, 0.66, 0.34], [0.40, 0.62, 0.86]];
+  const rows = [];
+  for (const [middle, spread, blades, tall] of [
+    [0.03, 0.05, 13, 0.42], [0.17, 0.03, 6, 0.24], [0.36, 0.03, 7, 0.17],
+    [0.61, 0.03, 6, 0.2], [0.80, 0.04, 9, 0.3], [0.97, 0.05, 14, 0.46],
+  ]) {
+    for (let i = 0; i < blades; i++) {
+      const x = middle + (random() + random() - 1) * spread * 1.4;
+      rows.push([x, tall * (0.45 + 0.55 * random()), 0.006 + 0.006 * random(), random() * 6.3, ...greens[Math.floor(random() * 3)], 1]);
+    }
+  }
+  corals.forEach((color, c) => {
+    for (const middle of [0.11 + c * 0.31, 0.27 + c * 0.29]) {
+      for (let i = 0; i < 9; i++) {
+        const shade = 0.7 + 0.45 * random();
+        rows.push([middle + (random() - 0.5) * 0.045, 0.035 + 0.06 * random(), 0.0055 + 0.004 * random(), random() * 6.3, ...color.map((v) => v * shade), 0]);
+      }
+    }
+  });
+  return rows;
+}
+
+/** A school for each stock: bigger for a bigger share, and to the right when it rose on the last market day. */
+function gatherFish(stocks) {
+  const random = randomFrom(5);
+  const up = [[0.62, 0.86, 0.62], [0.80, 0.90, 0.58], [0.50, 0.82, 0.74]];
+  const down = [[1, 0.62, 0.52], [1, 0.74, 0.52], [0.92, 0.56, 0.62]];
+  const rows = [];
+  stocks.forEach(({ weight, day }, index) => {
+    const colors = day < 0 ? down : up;
+    const color = colors[index % 3];
+    const near = [1, 0.8, 0.9, 0.7][index % 4];
+    const depth = stocks.length === 1 ? 0.12 : 0.1 + (0.78 * ((index * 0.382 + 0.12) % 1));
+    const school = [(index * 0.618 + 0.6) % 1, depth, day < 0 ? -1 : 1, 0.022 + 0.014 * random()];
+    const count = Math.round(7 + 34 * weight);
+    const wide = 0.046 * Math.sqrt(count);
+    for (let i = 0; i < count; i++) {
+      const angle = random() * Math.PI * 2, far = Math.sqrt(random());
+      const size = (0.0185 + 0.011 * random()) * near * (weight > 0.25 ? 1.1 : 1);
+      const shade = 0.82 + 0.3 * random();
+      rows.push([...school, Math.cos(angle) * far * wide, Math.sin(angle) * far * wide * 0.42, size, random(), ...color.map((v) => v * shade), near]);
+    }
+  });
+  return rows;
 }
 
 /** Height above the sea for a gain of `g` (0.2 is +20%). Big gains flatten, so no island hides the rest. */
@@ -252,6 +527,8 @@ export function createSea(canvas) {
   const programs = {};
   for (const [name, vertex, fragment] of [
     ['sky', FULL, SKY], ['land', LAND_VERTEX, LAND], ['water', WATER_VERTEX, WATER], ['deep', FULL, DEEP],
+    ['milky', FULL, MILKY], ['stars', STAR_VERTEX, STAR],
+    ['plant', PLANT_VERTEX, PLANT], ['fish', FISH_VERTEX, FISH],
   ]) {
     const program = gl.createProgram();
     for (const [type, source] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]]) {
@@ -261,7 +538,7 @@ export function createSea(canvas) {
       if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) console.error(name, gl.getShaderInfoLog(shader));
       gl.attachShader(program, shader);
     }
-    if (name !== 'land') gl.bindAttribLocation(program, 0, 'at');
+    if (vertex === FULL || name === 'water') gl.bindAttribLocation(program, 0, 'at');
     gl.linkProgram(program);
     if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return nothing;
     const uniforms = {};
@@ -269,6 +546,9 @@ export function createSea(canvas) {
       const { name: key } = gl.getActiveUniform(program, i);
       uniforms[key] = gl.getUniformLocation(program, key);
     }
+    gl.useProgram(program);
+    if (uniforms.milky) gl.uniform1i(uniforms.milky, 1);
+    if (uniforms.grain4) gl.uniform1i(uniforms.grain4, 2);
     programs[name] = { program, uniforms };
   }
 
@@ -291,12 +571,51 @@ export function createSea(canvas) {
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indexes);
   gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(order), gl.STATIC_DRAW);
 
+  const starField = gl.createVertexArray();
+  gl.bindVertexArray(starField);
+  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+  gl.bufferData(gl.ARRAY_BUFFER, scatterStars(), gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0);
+  gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 28, 0);
+  gl.enableVertexAttribArray(1);
+  gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 28, 16);
+  gl.bindVertexArray(null);
+
+  /** Things drawn many times: `sizes` are the numbers each one has, per slot. */
+  function crowd(sizes) {
+    const shape = gl.createVertexArray();
+    const buffer = gl.createBuffer();
+    const all = sizes.reduce((t, n) => t + n, 0);
+    gl.bindVertexArray(shape);
+    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+    let offset = 0;
+    sizes.forEach((count, slot) => {
+      gl.enableVertexAttribArray(slot);
+      gl.vertexAttribPointer(slot, count, gl.FLOAT, false, all * 4, offset * 4);
+      gl.vertexAttribDivisor(slot, 1);
+      offset += count;
+    });
+    gl.bindVertexArray(null);
+    return {
+      shape,
+      count: 0,
+      fill(rows) {
+        this.count = rows.length;
+        gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(rows.flat()), gl.STATIC_DRAW);
+      },
+    };
+  }
+  const plants = crowd([4, 4]);
+  plants.fill(growPlants());
+  const fish = crowd([4, 4, 4]);
+
   const mirror = gl.createTexture();
   const mirrorDepth = gl.createRenderbuffer();
   const mirrorFrame = gl.createFramebuffer();
 
   const islands = new Map();
-  let view = { place: null, hero: null, labels: [], focus: null };
+  let view = { place: null, hero: null, words: null, labels: [], focus: null };
   let mood = 0.6;
   const now = { x: 0, z: 6, high: EYE_HEIGHT, mood: 0.6, mouseX: 0, mouseY: 0 };
   const mouse = { x: 0, y: 0 };
@@ -324,6 +643,50 @@ export function createSea(canvas) {
   function drawPlane() {
     gl.bindVertexArray(plane);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  }
+  function drawStars(shared, flip, dot1) {
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE);
+    use('stars', { ...shared, flip, dot1 });
+    gl.bindVertexArray(starField);
+    gl.drawArrays(gl.POINTS, 0, STARS);
+    gl.disable(gl.BLEND);
+  }
+  /** Random values, with the four corners of a cell packed in one pixel. Far quicker than computing them. */
+  function scatterGrain() {
+    const side = 256;
+    const random = randomFrom(7);
+    const values = Uint8Array.from({ length: side * side }, () => random() * 256);
+    const data = new Uint8Array(side * side * 4);
+    const at = (x, y) => values[(y % side) * side + (x % side)];
+    for (let y = 0; y < side; y++) {
+      for (let x = 0; x < side; x++) data.set([at(x, y), at(x + 1, y), at(x, y + 1), at(x + 1, y + 1)], (y * side + x) * 4);
+    }
+    gl.activeTexture(gl.TEXTURE2);
+    gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, side, side, 0, gl.RGBA, gl.UNSIGNED_BYTE, data);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.activeTexture(gl.TEXTURE0);
+  }
+  function paintMilkyWay() {
+    const side = 1536;
+    const picture = gl.createTexture();
+    const canvasFrame = gl.createFramebuffer();
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, picture);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, side, side, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, canvasFrame);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, picture, 0);
+    gl.viewport(0, 0, side, side);
+    use('milky', { size: [side, side] });
+    drawPlane();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.deleteFramebuffer(canvasFrame);
+    gl.activeTexture(gl.TEXTURE0);
   }
   function drawLand(shared, extra) {
     const uniforms = use('land', { ...shared, ...extra });
@@ -378,10 +741,19 @@ export function createSea(canvas) {
 
     const eye = [now.x + now.mouseX * 0.7, now.high - now.mouseY * 0.2, now.z];
     const shift = 1 - (2 * horizon) / height;
+    const words = view.words?.getBoundingClientRect();
+    const page = document.documentElement.scrollHeight - scrollY; // where the page ends, on the screen
+    const water = (page - surface) / height; // how much water there is, in screens
     const shared = {
       time, mood: now.mood, aspect, shift, eye,
       size: [canvas.width, canvas.height],
       line: (height - surface + 12) * ratio,
+      bed: (height - page) * ratio,
+      reach: water,
+      room: Math.min(1, Math.max(0, water / 0.7)),
+      turn: time * 0.0012,
+      streak: shootingStar(),
+      quiet: words ? [words.right * ratio, words.bottom * ratio] : [0, 0],
       scroll: Math.max(0, (height - surface) / height - 0.1) * 0.55,
     };
 
@@ -395,6 +767,7 @@ export function createSea(canvas) {
       drawLand({ ...shared, size: half }, { flip: -1, under: 0 });
       use('sky', { ...shared, size: half, flip: -1 });
       drawPlane();
+      drawStars({ ...shared, size: half }, -1, ratio * 0.62);
 
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       gl.viewport(0, 0, canvas.width, canvas.height);
@@ -405,6 +778,7 @@ export function createSea(canvas) {
       drawLand(shared, { flip: 1, under: 0 });
       use('sky', { ...shared, flip: 1 });
       drawPlane();
+      drawStars(shared, 1, ratio);
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
       gl.bindTexture(gl.TEXTURE_2D, mirror);
@@ -415,17 +789,46 @@ export function createSea(canvas) {
     }
     if (surface < height + 20) {
       gl.clear(gl.DEPTH_BUFFER_BIT);
-      // Seen from below, the islands' roots stand around you.
-      const low = { ...shared, eye: [eye[0], -1.9, eye[2] - 1], shift: 1 - (2 * (surface + height * 0.42)) / height };
-      if (surface < height * 0.85) drawLand(low, { flip: 1, under: 1 });
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
       use('deep', shared);
+      gl.depthMask(false);
+      gl.enable(gl.SCISSOR_TEST);
+      gl.scissor(0, 0, canvas.width, Math.max(0, Math.ceil(shared.line + 16 * ratio)));
       drawPlane();
+      gl.disable(gl.SCISSOR_TEST);
+      gl.depthMask(true);
+      // Seen from below, the islands' roots stand around you.
+      const low = { ...shared, eye: [eye[0], -1.9, eye[2] - 1], shift: 1 - (2 * (surface + height * 0.42)) / height };
+      if (surface < height * 0.85) drawLand(low, { flip: 1, under: 1 });
+      gl.disable(gl.DEPTH_TEST);
+      if (shared.room > 0.9) {
+        use('plant', shared);
+        gl.bindVertexArray(plants.shape);
+        if (shared.bed > -0.7 * canvas.height) gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 32, plants.count);
+        use('fish', shared);
+        gl.bindVertexArray(fish.shape);
+        gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, fish.count);
+      }
       gl.disable(gl.BLEND);
     }
     gl.bindVertexArray(null);
     if (place) placeLabels(place, eye, shift, aspect, width, height);
+  }
+
+  let nextStreak = 46;
+  let streak = [0, 0];
+  /** One crosses the sky now and then: [x, y, unused, brightness]. */
+  function shootingStar() {
+    const age = time - nextStreak;
+    if (isStill() || age < 0) return [0, 0, 0, 0];
+    if (age === 0 || !streak[1]) streak = [-0.1 + Math.random() * 0.6, 0.42 + Math.random() * 0.12];
+    if (age > 1.1) {
+      nextStreak = time + 9 + Math.random() * 14;
+      streak = [0, 0];
+      return [0, 0, 0, 0];
+    }
+    return [streak[0] + age * 0.43, streak[1] - age * 0.21, 0, Math.sin((age / 1.1) * Math.PI) * now.mood];
   }
 
   function placeLabels(place, eye, shift, aspect, width, height) {
@@ -525,12 +928,15 @@ export function createSea(canvas) {
     mouse.x = (event.clientX / innerWidth) * 2 - 1;
     mouse.y = (event.clientY / innerHeight) * 2 - 1;
   }, { passive: true });
+  scatterGrain();
+  paintMilkyWay();
   resize();
 
   return {
     refresh,
-    /** stocks: [{ symbol, gains, weight }], biggest first. day: change of the last market day (0.01 is +1%). */
+    /** stocks: [{ symbol, gains, weight, day }], biggest first. day: change of the last market day (0.01 is +1%). */
     setStocks(stocks, day) {
+      fish.fill(gatherFish(stocks.slice(0, 24)));
       mood = Math.min(1, Math.max(0, 0.6 + day / 0.02));
       const shown = stocks.slice(0, LAND_PLACES.length);
       let lands = 0, reefs = 0;
@@ -566,7 +972,7 @@ export function createSea(canvas) {
       });
       refresh();
     },
-    /** place: the gap in the page the islands show through. hero: ends at the surface. */
+    /** words: what the stars stay dim behind. place: the gap in the page the islands show through. hero: ends at the surface. */
     setView(next) {
       view = next;
       lively = performance.now() + 3500;
