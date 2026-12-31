@@ -5,6 +5,7 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createStore, InputError } from './lib/store.js';
 import { createPrices, NotFoundError } from './lib/prices.js';
+import { createNews } from './lib/news.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(ROOT, 'public');
@@ -44,6 +45,7 @@ async function readJson(req) {
 export function createApp(dataDir) {
   const store = createStore(dataDir);
   const prices = createPrices(path.join(dataDir, 'cache'));
+  const news = createNews();
 
   async function api(req, url) {
     const [, , resource, id] = url.pathname.split('/');
@@ -76,6 +78,10 @@ export function createApp(dataDir) {
           throw new HttpError(400, 'Invalid symbol or date.');
         }
         return prices.history(symbol, from);
+      }
+      case 'GET news': {
+        const companies = new Map(store.read().buys.map(({ symbol, name }) => [symbol, { symbol, name }]));
+        return news.report([...companies.values()]);
       }
       default:
         throw new HttpError(404, 'Not found.');

@@ -1,6 +1,7 @@
 import { el, $ } from './dom.js';
 import { api, getHistory, historyStart, yearsAgo } from './api.js';
 import { averagePriceOn, buildPortfolio, buildPosition, gainSince, isoDay } from './calc.js';
+import { createScout } from './scout.js';
 import { lineChart } from './chart.js';
 import { createSea } from './sea.js';
 import { isStill, setMotion } from './motion.js';
@@ -15,6 +16,7 @@ const sea = createSea($('sea'));
 let state = null; // { currency, buys, positions, failed, portfolio }
 let ranges = { home: 'All', stock: '1Y' };
 let loadRun = 0;
+const scout = createScout(() => { if (state && onScout()) render(); });
 
 const defaultCurrency = () => {
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone ?? '';
@@ -123,6 +125,9 @@ const stockPoints = (position, from) =>
     .filter(([date]) => date >= from)
     .map(([date, value]) => ({ date, value, base: averagePriceOn(position, date) }));
 
+const scoutLink = (text, symbol) =>
+  el('a', { class: 'button scout-link', href: `#/news${symbol ? `/${encodeURIComponent(symbol)}` : ''}` }, text);
+
 /* Pages */
 function card(p) {
   const points = stockPoints(p, yearsAgo(1));
@@ -164,7 +169,8 @@ function home() {
           recent && [`Past ${range}`, change(recent.amount, recent.pct)],
           ['Last market day', change(portfolio.dayChange, portfolio.dayPct)],
           ['Invested', money(portfolio.cost, currency)],
-        ])),
+        ]),
+        scoutLink('Scout for news')),
       el('div', { class: 'view' }, positions.map((p) =>
         el('a', { class: 'buoy', 'data-symbol': p.symbol, href: `#/${encodeURIComponent(p.symbol)}` },
           el('b', {}, p.symbol), ' ', el('span', { class: tone(p.gain) }, percent(p.gainPct))))),
@@ -254,7 +260,8 @@ function stockPage(symbol) {
           ['Average price paid', money(p.averagePrice, p.currency)],
           [`Price on ${longDate(p.priceDate)}`, money(p.price, p.currency)],
           ['Share of portfolio', percent(p.value / state.portfolio.value, false)],
-        ])),
+        ]),
+        scoutLink(`Scout for news about ${p.symbol}`, p.symbol)),
       el('div', { class: 'view' }),
       el('div', { class: 'chart-head' },
         legend(['', `Share price in ${p.currency}`], ['base', 'Waterline: your average price'], ['buy', 'You bought']),
@@ -272,9 +279,11 @@ function stockPage(symbol) {
   ];
 }
 
+const onScout = () => /^#\/news(\/|$)/.test(location.hash);
+
 function currentSymbol() {
   try {
-    return decodeURIComponent(location.hash.replace(/^#\/?/, ''));
+    return decodeURIComponent(location.hash.replace(/^#\/?(news\/?)?/, ''));
   } catch {
     return '';
   }
@@ -284,24 +293,29 @@ function render() {
   if (!state) return;
   const symbol = currentSymbol();
   const known = state.buys.some((b) => b.symbol === symbol);
-  main.replaceChildren(...(known ? stockPage(symbol) : home()));
+  const news = onScout() && state.buys.length > 0;
+  const pressed = news && main.contains(document.activeElement) && document.activeElement.textContent;
+  main.replaceChildren(...(news ? scout.page(state.buys, known ? symbol : '') : known ? stockPage(symbol) : home()));
+  // Drawing the page again replaces its buttons, so the keyboard goes back to the one just used.
+  if (pressed) [...main.querySelectorAll('button')].find((b) => b.textContent === pressed)?.focus({ preventScroll: true });
   sea.setView({
     place: main.querySelector('.view'),
     hero: main.querySelector('.hero, .empty'),
     words: main.querySelector('.hero-text, .empty-text'),
     labels: [...main.querySelectorAll('.buoy')],
-    focus: known ? symbol : null,
+    focus: known && !news ? symbol : null,
   });
-  document.title = known ? `${symbol} · Stock tracker` : 'Stock tracker';
+  document.title = news ? 'News · Stock tracker' : known ? `${symbol} · Stock tracker` : 'Stock tracker';
 }
 
 /* Start */
 const nameMotion = () => { $('motion').textContent = isStill() ? 'Turn motion on' : 'Turn motion off'; };
 $('motion').addEventListener('click', () => { setMotion(isStill()); nameMotion(); });
 nameMotion();
-window.addEventListener('hashchange', () => {
+window.addEventListener('hashchange', (event) => {
   render();
-  window.scrollTo(0, 0);
+  // Choosing a company in the news keeps your place; any other change starts at the top.
+  if (!(onScout() && event.oldURL.includes('#/news'))) window.scrollTo(0, 0);
 });
 $('add').addEventListener('click', () => {
   const symbol = currentSymbol();
@@ -317,5 +331,5 @@ $('currency').addEventListener('change', async (event) => {
   }
 });
 setupBuyForm(load);
-setInterval(() => { if (!document.hidden) load(); }, 5 * 60 * 1000);
+setInterval(() => { if (!document.hidden && !onScout()) load(); }, 5 * 60 * 1000);
 load();

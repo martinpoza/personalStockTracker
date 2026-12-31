@@ -28,5 +28,6 @@ export function historyStart(firstBuy) {
   return new Date(Date.parse(firstBuy) - 10 * 864e5).toISOString().slice(0, 10);
 }
 
+export const getNews = () => api('news');
 export const getHistory = (symbol, from) =>
   api(`history?symbol=${encodeURIComponent(symbol)}&from=${from}`);
