@@ -6,6 +6,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createStore, InputError } from './lib/store.js';
 import { createPrices, NotFoundError } from './lib/prices.js';
 import { createNews } from './lib/news.js';
+import { createFundamentals } from './lib/fundamentals.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(ROOT, 'public');
@@ -17,6 +18,8 @@ const TYPES = {
   '.woff2': 'font/woff2',
   '.txt': 'text/plain; charset=utf-8',
 };
+
+const SYMBOL = /^[A-Z0-9.^=&-]{1,24}$/;
 
 class HttpError extends Error {
   constructor(status, message) {
@@ -46,6 +49,7 @@ export function createApp(dataDir) {
   const store = createStore(dataDir);
   const prices = createPrices(path.join(dataDir, 'cache'));
   const news = createNews();
+  const fundamentals = createFundamentals(path.join(dataDir, 'cache'));
 
   async function api(req, url) {
     const [, , resource, id] = url.pathname.split('/');
@@ -74,11 +78,18 @@ export function createApp(dataDir) {
       case 'GET history': {
         const symbol = url.searchParams.get('symbol') ?? '';
         const from = url.searchParams.get('from') ?? '';
-        if (!/^[A-Z0-9.^=&-]{1,24}$/.test(symbol) || !/^\d{4}-\d{2}-\d{2}$/.test(from) || Number.isNaN(Date.parse(from))) {
+        if (!SYMBOL.test(symbol) || !/^\d{4}-\d{2}-\d{2}$/.test(from) || Number.isNaN(Date.parse(from))) {
           throw new HttpError(400, 'Invalid symbol or date.');
         }
         return prices.history(symbol, from);
       }
+      case 'GET analysis': {
+        const symbol = url.searchParams.get('symbol') ?? '';
+        if (!SYMBOL.test(symbol)) throw new HttpError(400, 'Invalid symbol.');
+        return fundamentals.company(symbol);
+      }
+      case 'GET madrid':
+        return fundamentals.madrid();
       case 'GET news': {
         const companies = new Map(store.read().buys.map(({ symbol, name }) => [symbol, { symbol, name }]));
         return news.report([...companies.values()]);

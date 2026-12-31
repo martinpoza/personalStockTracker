@@ -29,5 +29,7 @@ export function historyStart(firstBuy) {
 }
 
 export const getNews = () => api('news');
+export const getAnalysis = (symbol) => api(`analysis?symbol=${encodeURIComponent(symbol)}`);
+export const getMadrid = () => api('madrid');
 export const getHistory = (symbol, from) =>
   api(`history?symbol=${encodeURIComponent(symbol)}&from=${from}`);

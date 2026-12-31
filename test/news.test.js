@@ -1,16 +1,28 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { classify, companyStories, industryStories, mergeRepeats, parseFeed, pressName } from '../lib/news.js';
+import { classify, companyStories, industryStories, mergeRepeats, outletOf, parseFeed, pressName } from '../lib/news.js';
 
 const now = Date.UTC(2026, 5, 20);
 const item = (title, source = 'Daily', daysAgo = 1) => ({ title, source, link: 'https://news.google.com/x', time: now - daysAgo * 864e5 });
 
-test('the feed becomes clean headlines, and only Google News links pass', () => {
-  const entry = (title, link) => `<item><title>${title}</title><link>${link}</link><pubDate>Fri, 19 Jun 2026 08:00:00 GMT</pubDate><source url="https://a.example">A &amp; B</source></item>`;
-  const items = parseFeed(`<rss><channel><title>x</title>${
-    entry('Acme &amp; Co buys &quot;Rival&quot; &#8211; A &amp; B - A &amp; B', 'https://news.google.com/rss/1')}${
-    entry('Bad', 'javascript:alert(1)')}</channel></rss>`);
-  assert.deepEqual(items, [{ title: 'Acme & Co buys "Rival" – A & B', source: 'A & B', link: 'https://news.google.com/rss/1', time: Date.UTC(2026, 5, 19, 8) }]);
+test('only recent headlines from trusted outlets get through', () => {
+  const entry = (title, source, { link = 'https://news.google.com/rss/1', date = 'Fri, 19 Jun 2026 08:00:00 GMT' } = {}) =>
+    `<item><title>${title} - X &amp; Y</title><link>${link}</link><pubDate>${date}</pubDate><source url="${source}">X &amp; Y</source></item>`;
+  const items = parseFeed(`<rss><channel><title>x</title>${[
+    entry('Acme &amp; Co buys &quot;Rival&quot; &#8211; report', 'https://www.reuters.com'),
+    entry('Bad link', 'https://www.reuters.com', { link: 'javascript:alert(1)' }),
+    entry('Too old', 'https://www.reuters.com', { date: 'Fri, 01 May 2026 08:00:00 GMT' }),
+    entry('Unknown outlet', 'https://acme-rumours.example'),
+  ].join('')}</channel></rss>`, now);
+  assert.deepEqual(items, [{ title: 'Acme & Co buys "Rival" – report', source: 'Reuters', link: 'https://news.google.com/rss/1', time: Date.UTC(2026, 5, 19, 8) }]);
+});
+
+test('copycat addresses and side sites are not trusted outlets', () => {
+  assert.equal(outletOf('https://www.expansion.com'), 'Expansión');
+  assert.equal(outletOf('https://cincodias.elpais.com'), 'Cinco Días');
+  for (const bad of ['https://expansion.com.fake.example', 'https://myreuters.com', 'https://empresite.eleconomista.es', 'https://constructor', 'reuters.com', '']) {
+    assert.equal(outletOf(bad), null, bad);
+  }
 });
 
 test('headlines are sorted by kind, in Spanish and English', () => {

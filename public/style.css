@@ -161,7 +161,7 @@ td small { display: block; color: var(--soft); font-size: .875rem; }
 /* News: what the scout saw from the surface, read under the water */
 .button { display: inline-flex; align-items: center; min-height: 44px; padding: 0 20px; border: 1px solid var(--line); border-radius: 22px; background: var(--glass); color: var(--ink); font-weight: 600; text-decoration: none; text-shadow: none; transition: border-color .25s; }
 .button:hover { border-color: var(--water); }
-.scout-link { margin-top: 18px; }
+.page-links { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
 .lookout { min-height: 62svh; }
 .lookout .figure { font-size: clamp(2.8rem, 7vw, 5.6rem); }
 .lookout .primary { margin-top: 16px; text-shadow: none; }
@@ -188,7 +188,55 @@ td small { display: block; color: var(--soft); font-size: .875rem; }
 .story details a { color: var(--ink); text-underline-offset: .2em; }
 .around { margin-top: 26px; }
 .around > h3 { margin: 0 0 12px; font-size: 1.25rem; font-weight: 600; }
+.scout-note p + p { margin-top: 12px; }
 .scout-note { padding-bottom: 0; color: var(--soft); max-width: calc(62ch + 2 * var(--gutter)); }
+
+/* Words that explain themselves */
+.term { display: inline; min-height: 0; padding: 0; border: 0; border-radius: 3px; background: none; color: inherit; font: inherit; text-align: inherit; text-shadow: inherit; white-space: inherit; cursor: help; text-decoration: underline dotted rgb(127 208 214 / .75) 1.5px; text-underline-offset: .28em; }
+.term:hover, .term[aria-describedby] { text-decoration-color: var(--ink); }
+.term-tip { position: fixed; inset: auto; width: max-content; max-width: min(360px, calc(100vw - 24px)); margin: 0; padding: 14px 18px 15px; border: 1px solid var(--line); border-radius: 16px; background: #06222d; color: var(--ink); box-shadow: 0 16px 44px rgb(0 8 12 / .65); font-size: .9375rem; line-height: 1.42; }
+.term-tip b { font-size: 1.0625rem; font-weight: 650; }
+.term-tip p { margin-top: 5px; }
+.term-tip p + p, .term-tip small { color: var(--soft); }
+.term-tip small { display: block; margin-top: 8px; font-size: .875rem; }
+
+/* Analysis: the company seen from below the waterline */
+.chart-head.switch:empty { display: none; }
+.chart-head.switch { padding-bottom: 0; background: none; }
+.switch button:not([aria-pressed="true"]) { color: var(--ink); }
+.chart-head.switch .ranges { flex-wrap: wrap; margin-left: -13px; }
+.small-note { margin-top: 12px; color: var(--soft); font-size: .9375rem; }
+.panels { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 480px), 1fr)); gap: 20px; }
+h2 + .panels { margin-top: 24px; }
+.panel, .columns-card { margin: 0; padding: 22px 26px 12px; border: 1px solid var(--line); border-radius: 26px; background: rgb(4 26 36 / .8); }
+.panel h3, .columns-card h3, .statement h3 { margin: 0; font-size: 1.375rem; font-weight: 600; line-height: 1.25; }
+.panel dl { margin-top: 8px; }
+.panel dl > div { display: grid; grid-template-columns: 1fr auto; gap: 0 20px; padding: 13px 0 12px; border-top: 1px solid var(--line); }
+.panel dl > div:first-child { border-top: 0; }
+.panel dt { font-weight: 600; }
+.panel dd { font-size: 1.375rem; font-weight: 650; line-height: 1.15; text-align: right; white-space: nowrap; }
+.panel .why { grid-column: 1 / -1; max-width: 54ch; color: var(--soft); font-size: .9375rem; font-weight: 400; line-height: 1.4; text-align: left; white-space: normal; }
+.panel small { display: block; font-size: .875rem; color: var(--water); }
+.columns-card { padding-bottom: 18px; }
+.columns-card p { color: var(--soft); font-size: .9375rem; }
+.columns { display: flex; gap: clamp(6px, 1.4vw, 18px); margin: 0; padding: 34px 0 0; list-style: none; }
+.columns li { flex: 1; min-width: 0; text-align: center; color: var(--soft); font-size: .875rem; }
+.plot { position: relative; display: block; height: 170px; margin-bottom: 8px; }
+.plot i { position: absolute; left: 50%; width: min(100%, 64px); min-height: 2px; transform: translateX(-50%); border-radius: 5px 5px 0 0; }
+.plot u { position: absolute; left: calc(clamp(6px, 1.4vw, 18px) / -2); right: calc(clamp(6px, 1.4vw, 18px) / -2); border-top: 1.5px solid var(--water); opacity: .7; }
+.plot b { position: absolute; left: -8px; right: -8px; margin-bottom: 4px; color: var(--ink); font-size: .9375rem; font-weight: 600; white-space: nowrap; }
+.plot .rise { background: linear-gradient(#cdeb9c, #98d088 22%, #63ad78 48%, #3c8a6d 74%, #266d63); }
+.plot .fall { border-radius: 0 0 5px 5px; background: linear-gradient(#ffab8e, #ec7f6d 25%, #cf5a5f 50%, #a8405c 75%, #7c2f56); }
+.plot .plain { background: linear-gradient(#b9ecec, #7fd0d6 24%, #3f9fae 55%, #1f6c80); }
+.statement { margin-top: 34px; }
+.statement > p { max-width: 70ch; margin: 4px 0 14px; color: var(--soft); }
+.accounts { font-size: 1rem; }
+.accounts th, .accounts td { padding: 10px 20px; }
+.accounts tbody th { color: var(--ink); font-size: 1rem; text-align: left; }
+.accounts th:first-child { position: sticky; left: 0; z-index: 1; background: #06212c; }
+.accounts .strong > * { font-weight: 650; }
+.accounts a { color: var(--ink); font-weight: 650; text-underline-offset: .2em; }
+.accounts .group th { padding-top: 22px; color: var(--water); font-weight: 600; }
 
 .empty-text { display: grid; justify-items: start; gap: 18px; width: fit-content; }
 .empty { min-height: calc(100svh - 76px - 44px); padding: 3vh var(--gutter) 0; text-shadow: 0 1px 18px rgb(3 14 22 / .7); }
@@ -234,6 +282,10 @@ dialog h2 { margin-bottom: 20px; }
   .legend { gap: 2px 14px; font-size: .875rem; }
   .ranges { margin-left: -13px; }
   .section { padding-top: 60px; }
+  .panel, .columns-card { padding-left: 18px; padding-right: 18px; }
+  .columns li, .plot b { font-size: .8125rem; }
+  .accounts th, .accounts td { padding: 10px 14px; }
+  .accounts tbody th { max-width: 46vw; white-space: normal; }
 }
 @media (max-height: 760px) and (min-width: 701px) {
   .figure { font-size: clamp(3rem, 6.5vw, 4.75rem); }

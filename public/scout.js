@@ -79,7 +79,7 @@ export function createScout(changed) {
       el('h2', {}, el('a', { href: `#/${encodeURIComponent(c.symbol)}` }, c.name)),
       c.failed ? el('p', {}, `Couldn't reach the news about ${c.name}. Check your internet connection, then scout again.`)
         : own.length ? el('ul', { class: 'stories' }, shown.map(story))
-          : !topic && el('p', {}, 'Nothing important in the past 30 days.'),
+          : !topic && el('p', {}, 'No recent news about it in the trusted outlets.'),
       own.length > shown.length && el('button', {
         type: 'button', class: 'quiet',
         onclick: () => {
@@ -122,7 +122,9 @@ export function createScout(changed) {
               Object.entries(TOPICS).filter(([id]) => all.some((s) => s.topic === id))
                 .map(([id, label]) => choice(label, topic === id, () => { topic = id; changed(); }))))),
         ...companies.map(companySection).filter(Boolean),
-        report && el('p', { class: 'section scout-note' }, 'Headlines are found and sorted automatically by the words in them, so one can be misplaced or missing. Open the article before you act on it.'),
+        report && el('div', { class: 'section scout-note' },
+          el('p', {}, `Only these outlets are shown: ${report.outlets.join(', ')}. If none of them has written about a company lately, nothing appears.`),
+          el('p', {}, 'Headlines are found and sorted automatically by the words in them, so one can be misplaced or missing. Open the article before you act on it.')),
       ].filter(Boolean);
     },
   };
